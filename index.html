@@ -1706,7 +1706,9 @@ body.dark .quick-add-menu {
   <label class="form-label">Description</label>
   <input class="form-input" id="f-desc" type="text" placeholder="What was this for?" oninput="validateAddBtn()"/>
   <label class="form-label">Category</label>
-  <div class="cat-grid" id="cat-grid"></div>   <label class="form-label" id="f-account-label">Paid from</label>   <div id="f-account-grid" style="display:flex;gap:6px;margin-bottom:16px;"></div>
+  <div class="cat-grid" id="cat-grid"></div>
+  <label class="form-label" id="f-account-label">Paid from</label>
+  <div id="f-account-grid" style="display:flex;gap:6px;margin-bottom:16px;"></div>
   <label class="form-label">Date</label>
   <input class="form-input" id="f-date" type="date"/>
   <button class="add-btn" id="add-btn" onclick="addTransaction()" disabled style="opacity:0.5;cursor:not-allowed;">Add Transaction</button>
@@ -1823,6 +1825,8 @@ body.dark .quick-add-menu {
 
     <label class="form-label">Category</label>
     <div class="cat-grid" id="rec-cat-grid"></div>
+    <label class="form-label">Account</label>
+    <div id="rec-account-grid" style="display:flex;gap:6px;margin-bottom:16px;"></div>
 
     <label class="form-label">Frequency</label>
     <div class="freq-grid" id="rec-freq-grid">
@@ -1949,7 +1953,79 @@ const CATS = {
   ],
 };
 
-/* ── ACCOUNTS ────────────────────────────────────────────────── */ const ACCOUNT_IDS = ['bank1', 'bank2', 'cash']; const ACCOUNT_ICONS = { bank1: '🏦', bank2: '🏛️', cash: '💵' }; let accounts = normalizeAccounts(); let selectedAccount = 'bank1'; let selectedRecAccount = 'bank1';  // start = correction set from the balances sheet; unassigned = same, for old entries function normalizeAccounts(raw) {   const out = {     names: { bank1: 'Bank 1', bank2: 'Bank 2', cash: 'Cash' },     start: { bank1: 0, bank2: 0, cash: 0 },     unassigned: 0,   };   if (!raw) return out;   ACCOUNT_IDS.forEach(id => {     if (raw.names && raw.names[id]) out.names[id] = String(raw.names[id]);     if (raw.start && isFinite(raw.start[id])) out.start[id] = Number(raw.start[id]);   });   if (isFinite(raw.unassigned)) out.unassigned = Number(raw.unassigned);   return out; } function loadAccounts() {   try { accounts = normalizeAccounts(JSON.parse(localStorage.getItem('spendie-accounts'))); }   catch(e) { accounts = normalizeAccounts(); } } function saveAccounts() {   try {     localStorage.setItem('spendie-accounts', JSON.stringify(accounts));   } catch(e) {     if (e.name === 'QuotaExceededError') showSaveToast('⚠️ Storage full — export a backup!');   } } function accountName(id) { return ACCOUNT_IDS.includes(id) ? accounts.names[id] : ''; }  function getAccountBalances() {   const out = { ...accounts.start, unassigned: accounts.unassigned };   const apply = (list, sign) => list.forEach(t => {     out[ACCOUNT_IDS.includes(t.account) ? t.account : 'unassigned'] += sign * t.amount;   });   apply(data.income, 1);   apply(data.expenses, -1);   Object.keys(out).forEach(k => { out[k] = Math.round(out[k] * 100) / 100 || 0; });   return out; }  // Like fmtPrivate, but keeps the minus sign on negative balances function fmtBalance(n) {   return (!balanceHidden && n < 0 ? '-' : '') + fmtPrivate(n); }  function accountPickerHTML(selected, fnName) {   return ACCOUNT_IDS.map(id => `     <button type="button" onclick="${fnName}('${id}')" style="       flex:1;min-width:0;padding:10px 6px;border-radius:var(--r-sm);font-size:12px;font-weight:600;       border:1.5px solid ${selected === id ? 'var(--aqua)' : 'var(--border)'};       background:${selected === id ? 'rgba(49,198,227,.08)' : 'var(--bg2)'};       color:${selected === id ? 'var(--aqua)' : 'var(--text2)'};       cursor:pointer;font-family:Inter,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">       ${ACCOUNT_ICONS[id]} ${esc(accounts.names[id])}     </button>`).join(''); } function renderAccountGrid() {   document.getElementById('f-account-label').textContent = currentType === 'income' ? 'Received in' : 'Paid from';   document.getElementById('f-account-grid').innerHTML = accountPickerHTML(selectedAccount, 'selectAccount'); } function selectAccount(id) { selectedAccount = id; renderAccountGrid(); } function renderRecAccountGrid() {   document.getElementById('rec-account-grid').innerHTML = accountPickerHTML(selectedRecAccount, 'selectRecAccount'); } function selectRecAccount(id) { selectedRecAccount = id; renderRecAccountGrid(); }  /* ── DATA ────────────────────────────────────────────────────── */
+/* ── ACCOUNTS ────────────────────────────────────────────────── */
+const ACCOUNT_IDS = ['bank1', 'bank2', 'cash'];
+const ACCOUNT_ICONS = { bank1: '🏦', bank2: '🏛️', cash: '💵' };
+let accounts = normalizeAccounts();
+let selectedAccount = 'bank1';
+let selectedRecAccount = 'bank1';
+
+// start = correction set from the balances sheet; unassigned = same, for old entries
+function normalizeAccounts(raw) {
+  const out = {
+    names: { bank1: 'Bank 1', bank2: 'Bank 2', cash: 'Cash' },
+    start: { bank1: 0, bank2: 0, cash: 0 },
+    unassigned: 0,
+  };
+  if (!raw) return out;
+  ACCOUNT_IDS.forEach(id => {
+    if (raw.names && raw.names[id]) out.names[id] = String(raw.names[id]);
+    if (raw.start && isFinite(raw.start[id])) out.start[id] = Number(raw.start[id]);
+  });
+  if (isFinite(raw.unassigned)) out.unassigned = Number(raw.unassigned);
+  return out;
+}
+function loadAccounts() {
+  try { accounts = normalizeAccounts(JSON.parse(localStorage.getItem('spendie-accounts'))); }
+  catch(e) { accounts = normalizeAccounts(); }
+}
+function saveAccounts() {
+  try {
+    localStorage.setItem('spendie-accounts', JSON.stringify(accounts));
+  } catch(e) {
+    if (e.name === 'QuotaExceededError') showSaveToast('⚠️ Storage full — export a backup!');
+  }
+}
+function accountName(id) { return ACCOUNT_IDS.includes(id) ? accounts.names[id] : ''; }
+
+function getAccountBalances() {
+  const out = { ...accounts.start, unassigned: accounts.unassigned };
+  const apply = (list, sign) => list.forEach(t => {
+    out[ACCOUNT_IDS.includes(t.account) ? t.account : 'unassigned'] += sign * t.amount;
+  });
+  apply(data.income, 1);
+  apply(data.expenses, -1);
+  Object.keys(out).forEach(k => { out[k] = Math.round(out[k] * 100) / 100 || 0; });
+  return out;
+}
+
+// Like fmtPrivate, but keeps the minus sign on negative balances
+function fmtBalance(n) {
+  return (!balanceHidden && n < 0 ? '-' : '') + fmtPrivate(n);
+}
+
+function accountPickerHTML(selected, fnName) {
+  return ACCOUNT_IDS.map(id => `
+    <button type="button" onclick="${fnName}('${id}')" style="
+      flex:1;min-width:0;padding:10px 6px;border-radius:var(--r-sm);font-size:12px;font-weight:600;
+      border:1.5px solid ${selected === id ? 'var(--aqua)' : 'var(--border)'};
+      background:${selected === id ? 'rgba(49,198,227,.08)' : 'var(--bg2)'};
+      color:${selected === id ? 'var(--aqua)' : 'var(--text2)'};
+      cursor:pointer;font-family:Inter,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+      ${ACCOUNT_ICONS[id]} ${esc(accounts.names[id])}
+    </button>`).join('');
+}
+function renderAccountGrid() {
+  document.getElementById('f-account-label').textContent = currentType === 'income' ? 'Received in' : 'Paid from';
+  document.getElementById('f-account-grid').innerHTML = accountPickerHTML(selectedAccount, 'selectAccount');
+}
+function selectAccount(id) { selectedAccount = id; renderAccountGrid(); }
+function renderRecAccountGrid() {
+  document.getElementById('rec-account-grid').innerHTML = accountPickerHTML(selectedRecAccount, 'selectRecAccount');
+}
+function selectRecAccount(id) { selectedRecAccount = id; renderRecAccountGrid(); }
+
+/* ── DATA ────────────────────────────────────────────────────── */
 let data = { income: [], expenses: [], streak: 0, lastTracked: null };
 let budgets = {};
 let currentType = 'expense';
@@ -1968,6 +2044,7 @@ let selectedRecDow = 1;
 let selectedRecDom = 1;
 
 function loadData() {
+  loadAccounts();
   try {
     const raw = localStorage.getItem('spendie-data');
     if (raw) {
@@ -2199,6 +2276,7 @@ function handleObImport(e) {
       if (imported.clockIn) { clockInTime = parseInt(imported.clockIn); localStorage.setItem('spendie-clockin', imported.clockIn); }
       if (imported.recurring) { recurringData = imported.recurring; saveRecurring(); }
       if (imported.jobs) { jobsData = imported.jobs; saveJobs(); }
+      accounts = normalizeAccounts(imported.accounts); saveAccounts();
       // Re-check recurring rules against today
       checkRecurring();
       // Restart card refresh if clocked in
@@ -2394,7 +2472,8 @@ function getPeriodComparisonInsight(range, currentExpenseTotal) {
 function renderHome() {
   const totalIncome  = data.income.reduce((s, t) => s + t.amount, 0);
   const totalExpense = data.expenses.reduce((s, t) => s + t.amount, 0);
-  const balance      = totalIncome - totalExpense;
+  const bal          = getAccountBalances();
+  const balance      = bal.bank1 + bal.bank2 + bal.cash + bal.unassigned;
   const saved        = totalIncome - totalExpense;
   const spendRate    = totalIncome > 0 ? Math.min((totalExpense / totalIncome) * 100, 100) : 0;
   const recent       = [...data.income.map(t => ({...t, type:'income'})), ...data.expenses.map(t => ({...t, type:'expense'}))]
@@ -2476,10 +2555,22 @@ function renderHome() {
       <div class="hero-month">${new Date().toLocaleDateString('en-US',{month:'long',year:'numeric'})}</div>
       <div class="hero-label">Total Balance</div>
       <div style="display:flex;align-items:center;gap:14px;margin-bottom:2px;">
-        <div class="hero-balance" style="margin-bottom:0;">${fmtPrivate(balance)}</div>
+        <div class="hero-balance" style="margin-bottom:0;">${fmtBalance(balance)}</div>
         <button onclick="event.stopPropagation();toggleBalanceVisibility();" style="background:rgba(255,255,255,.18);border:1.5px solid rgba(255,255,255,.3);border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent;">
           ${balanceHidden ? '👁️' : '🙈'}
         </button>
+      </div>
+      <div onclick="openSettingsSheet('accounts')" style="position:relative;z-index:1;cursor:pointer;margin-top:12px;">
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
+          ${ACCOUNT_IDS.map(id => `
+            <div style="background:rgba(255,255,255,.2);border-radius:12px;padding:8px 10px;color:#fff;">
+              <div style="font-size:11px;font-weight:600;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ACCOUNT_ICONS[id]} ${esc(accounts.names[id])}</div>
+              <div style="font-family:Poppins,sans-serif;font-size:clamp(12px,3.4vw,15px);font-weight:700;overflow-wrap:anywhere;">${fmtBalance(bal[id])}</div>
+            </div>`).join('')}
+        </div>
+        <div style="font-size:11px;color:#fff;opacity:.85;margin-top:6px;">
+          ${bal.unassigned !== 0 ? 'Not in an account yet: ' + fmtBalance(bal.unassigned) + ' · ' : ''}Tap to set balances →
+        </div>
       </div>
       <div class="hero-divider"></div>
       <div class="hero-stats-row">
@@ -2611,6 +2702,7 @@ function confirmRecurring() {
   }
   toAdd.forEach(r => {
     const tx = { id: crypto.randomUUID(), label: r.label, amount: r.amount, category: r.category, date: todayStr };
+    if (r.account) tx.account = r.account;
     if (r.type === 'income') data.income.push(tx);
     else {
       data.expenses.push(tx);
@@ -2759,6 +2851,7 @@ function showRecurringForm() {
   selectedRecFreq = 'weekly';
   selectedRecDow = 1;
   selectedRecDom = 1;
+  selectedRecAccount = 'bank1';
   document.getElementById('rec-label').value = '';
   document.getElementById('rec-amount').value = '';
   document.getElementById('rec-start').value = today();
@@ -2812,6 +2905,7 @@ function setRecType(type) {
   document.getElementById('rec-btn-income').className  = 'type-btn' + (type === 'income'  ? ' active income'  : '');
   selectedRecCat = '';
   renderRecCatGrid();
+  renderRecAccountGrid();
 }
 function renderRecCatGrid() {
   const cats = CATS[selectedRecType];
@@ -2865,7 +2959,7 @@ function saveRecurringRule() {
     if (idx !== -1) {
       recurringData[idx] = { ...recurringData[idx], label, amount, category: selectedRecCat,
         type: selectedRecType, frequency: selectedRecFreq,
-        dayOfWeek: selectedRecDow, dayOfMonth: selectedRecDom, startDate: start };
+        dayOfWeek: selectedRecDow, dayOfMonth: selectedRecDom, startDate: start, account: selectedRecAccount };
     }
     formView.dataset.editingId = '';
   } else {
@@ -2873,6 +2967,7 @@ function saveRecurringRule() {
       id: crypto.randomUUID(),
       label, amount,
       category: selectedRecCat,
+      account: selectedRecAccount,
       type: selectedRecType,
       frequency: selectedRecFreq,
       dayOfWeek: selectedRecDow,
@@ -2909,7 +3004,10 @@ function editRecurringRule(id) {
   selectedRecFreq = rule.frequency;
   selectedRecDow  = rule.dayOfWeek ?? 1;
   selectedRecDom  = rule.dayOfMonth ?? 1;
+  selectedRecAccount = rule.account || 'bank1';
   setRecType(rule.type);
+  selectedRecCat = rule.category;
+  renderRecCatGrid();
   selectRecFreq(rule.frequency);
   renderRecDowGrid();
   if (rule.frequency === 'monthly') {
@@ -3114,7 +3212,7 @@ function txRow(t, cat, showDelete = false) {
     <div class="tx-icon" style="background:${cat.color}22;">${cat.icon}</div>
     <div class="tx-info">
       <div class="tx-label">${esc(t.label) || 'Untitled'}</div>
-      <div class="tx-meta">${esc(cat.label)} · ${dateStr(t.date)}</div>
+      <div class="tx-meta">${esc(cat.label)}${accountName(t.account) ? ' · ' + esc(accountName(t.account)) : ''} · ${dateStr(t.date)}</div>
       ${workHours}
     </div>
     <div class="tx-amount ${cls}">${sign}${fmt(t.amount)}</div>
@@ -3133,6 +3231,7 @@ function openEditTransaction(type, id) {
   document.getElementById('add-sheet-title').textContent = 'Edit Transaction';
   document.getElementById('add-btn').textContent = '💾 Update Transaction';
   document.getElementById('amount-prefix').textContent = getCurrency().symbol;
+  selectedAccount = tx.account || '';
   setType(type);
   document.getElementById('f-amount').value = tx.amount;
   document.getElementById('f-desc').value = tx.label;
@@ -3372,6 +3471,14 @@ function renderSettings() {
     </div>
 
 <div class="settings-section">
+      <div class="settings-title">Accounts</div>
+      <div class="settings-row" onclick="openSettingsSheet('accounts')">
+        <div class="settings-row-left"><div class="settings-row-icon">🏦</div><div class="settings-row-info"><div class="s-title">Account Balances</div><div class="s-sub">${ACCOUNT_IDS.map(id => esc(accounts.names[id])).join(' · ')}</div></div></div>
+        <div class="settings-row-right">Edit →</div>
+      </div>
+    </div>
+
+<div class="settings-section">
       <div class="settings-title">Budgets</div>
       <div class="settings-row" onclick="openSettingsSheet('budgets')">
         <div class="settings-row-left"><div class="settings-row-icon">🎯</div><div class="settings-row-info"><div class="s-title">Category Budgets</div><div class="s-sub">${Object.keys(budgets).length > 0 ? Object.keys(budgets).length + ' budget(s) set' : 'Set monthly limits per category'}</div></div></div>
@@ -3479,7 +3586,7 @@ function renderSettings() {
       </div>
     </div>
 
-    <p style="text-align:center;font-size:12px;color:var(--text3);margin-top:10px;">Spendie v3.6</p>`;
+    <p style="text-align:center;font-size:12px;color:var(--text3);margin-top:10px;">Spendie v3.6.1</p>`;
 }
 
 /* ── SETTINGS SHEET ENGINE ───────────────────────────────────── */
@@ -3551,6 +3658,24 @@ function loadSettingsView(view) {
           </div>
           ${c.code === current ? '<div class="currency-check">✓</div>' : ''}
         </div>`).join('')}`;
+  }
+
+  else if (view === 'accounts') {
+    title.textContent = '🏦 Account Balances';
+    const bal = getAccountBalances();
+    const attr = s => esc(s).replace(/"/g, '&quot;');
+    body.innerHTML = `
+      <p style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6;">
+        Enter what is in <strong>all three</strong> right now. Your total becomes their sum, and your past
+        transactions are not changed. Moved money between accounts (like an ATM withdrawal)? Just update the numbers here.
+      </p>
+      ${ACCOUNT_IDS.map(id => `
+        <label class="form-label">${ACCOUNT_ICONS[id]} Name and balance (${getCurrency().symbol.trim()})</label>
+        <div style="display:flex;gap:8px;">
+          <input class="settings-sheet-input" id="ss-acc-name-${id}" type="text" maxlength="14" value="${attr(accounts.names[id])}" style="flex:1;min-width:0;"/>
+          <input class="settings-sheet-input" id="ss-acc-bal-${id}" type="number" step="0.01" value="${bal[id].toFixed(2)}" style="flex:1;min-width:0;"/>
+        </div>`).join('')}
+      <button class="add-btn" onclick="saveAccountBalances()">Save Balances</button>`;
   }
 
   else if (view === 'budgets') {
@@ -3664,6 +3789,32 @@ function loadSettingsView(view) {
 }
 
 /* ── SETTINGS SHEET SAVE FUNCTIONS ───────────────────────────── */
+function saveAccountBalances() {
+  const bal = getAccountBalances();
+  const entered = {};
+  let changed = false;
+  for (const id of ACCOUNT_IDS) {
+    const el = document.getElementById('ss-acc-bal-' + id);
+    const val = el.value.trim() === '' ? 0 : parseFloat(el.value);
+    if (el.validity.badInput || !isFinite(val)) { el.style.borderColor = 'var(--red)'; return; }
+    entered[id] = val;
+    if (Math.abs(val - bal[id]) >= 0.005) changed = true;
+  }
+  ACCOUNT_IDS.forEach((id, i) => {
+    const name = document.getElementById('ss-acc-name-' + id).value.trim();
+    accounts.names[id] = name || ['Bank 1', 'Bank 2', 'Cash'][i];
+  });
+  // Only renaming leaves every balance as it was
+  if (changed) {
+    ACCOUNT_IDS.forEach(id => { accounts.start[id] += entered[id] - bal[id]; });
+    accounts.unassigned -= bal.unassigned;
+  }
+  saveAccounts();
+  closeSettingsSheet();
+  renderPage(currentPage);
+  showSaveToast('✓ Balances saved');
+}
+
 function saveName() {
   const val = document.getElementById('ss-name').value.trim();
   if (!val) { document.getElementById('ss-name').style.borderColor = 'var(--red)'; return; }
@@ -3788,6 +3939,8 @@ function clearAllData() {
   pendingRecurring = [];
   pendingRecurringSkipped.clear();
   jobsData = [];
+  accounts = normalizeAccounts();
+  saveAccounts();
   saveData();
   saveBudgets();
   saveHours();
@@ -3809,6 +3962,7 @@ function openAddSheet() {
   document.getElementById('f-amount').value = '';
   document.getElementById('f-desc').value = '';
   selectedCat = '';
+  selectedAccount = 'bank1';
   setType('expense');
   document.getElementById('amount-prefix').textContent = getCurrency().symbol;
   validateAddBtn();
@@ -3830,6 +3984,7 @@ function setType(type) {
   document.getElementById('btn-income').className  = 'type-btn' + (type==='income'  ? ' active income'  : '');
   if (editingTxId === null) selectedCat = '';
   renderCatGrid();
+  renderAccountGrid();
 }
 function renderCatGrid() {
   const cats = CATS[currentType];
@@ -3862,9 +4017,9 @@ function addTransaction() {
   if (editingTxId !== null) {
     const arr = editingTxType === 'income' ? data.income : data.expenses;
     const tx = arr.find(t => t.id == editingTxId);
-    if (tx) { tx.label = desc; tx.amount = amt; tx.category = selectedCat; tx.date = date; }
+    if (tx) { tx.label = desc; tx.amount = amt; tx.category = selectedCat; tx.date = date; if (selectedAccount) tx.account = selectedAccount; }
   } else {
-    const tx = { id: crypto.randomUUID(), label: desc, amount: amt, category: selectedCat, date };
+    const tx = { id: crypto.randomUUID(), label: desc, amount: amt, category: selectedCat, date, account: selectedAccount };
     if (currentType === 'income') data.income.push(tx);
     else {
       data.expenses.push(tx);
@@ -4441,40 +4596,82 @@ function renderHoursCard() {
 }
 
 /* ── EXPORT ──────────────────────────────────────────────────── */
-function openExportSheet()  { document.getElementById('exp-overlay').classList.add('visible'); document.getElementById('exp-sheet').classList.add('visible'); }
+function openExportSheet()  { document.getElementById('exp-overlay').classList.add('visible'); document.getElementById('exp-sheet').classList.add('visible'); loadXLSX().catch(() => {}); }
 function closeExportSheet() { document.getElementById('exp-overlay').classList.remove('visible'); document.getElementById('exp-sheet').classList.remove('visible'); }
 
 function getFilename(ext) { return `spendie-report-${today()}.${ext}`; }
 
-async function exportExcel() {
-  if (!window.XLSX) {
-    await new Promise((resolve, reject) => {
+let xlsxLoading = null;
+function loadXLSX() {
+  if (window.XLSX) return Promise.resolve();
+  if (!xlsxLoading) {
+    xlsxLoading = new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
-      s.onload = resolve; s.onerror = reject;
+      s.onload = resolve;
+      s.onerror = () => { s.remove(); xlsxLoading = null; reject(new Error('load failed')); };
       document.head.appendChild(s);
     });
   }
+  return xlsxLoading;
+}
+
+// iPhone/iPad often ignore download links (especially in the installed app)
+function isIOS() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+// One way to save every export: share sheet on iOS, normal download elsewhere
+async function saveFile(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  if (isIOS() && navigator.canShare) {
+    const file = new File([blob], filename, { type: mime });
+    if (navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) { if (e.name === 'AbortError') return; } // user closed the share sheet
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  showSaveToast('⬇️ Downloading ' + filename);
+}
+
+// CSV text with double quotes escaped, so descriptions can't break columns
+function toCSV(rows) {
+  return rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+}
+
+async function exportExcel() {
+  try { await loadXLSX(); }
+  catch (e) { showSaveToast('⚠️ Excel needs internet. Try CSV'); return; }
   const wb = XLSX.utils.book_new();
-  const incRows = [['Date','Description','Category','Amount']].concat(data.income.map(t => [t.date, t.label, catInfo('income',t.category).label, t.amount]));
-  const expRows = [['Date','Description','Category','Amount']].concat(data.expenses.map(t => [t.date, t.label, catInfo('expense',t.category).label, t.amount]));
+  const incRows = [['Date','Description','Category','Amount','Account']].concat(data.income.map(t => [t.date, t.label, catInfo('income',t.category).label, t.amount, accountName(t.account)]));
+  const expRows = [['Date','Description','Category','Amount','Account']].concat(data.expenses.map(t => [t.date, t.label, catInfo('expense',t.category).label, t.amount, accountName(t.account)]));
   const totInc  = data.income.reduce((s,t)=>s+t.amount,0);
   const totExp  = data.expenses.reduce((s,t)=>s+t.amount,0);
   const sumRows = [['Metric','Amount'],['Total Income',totInc],['Total Expenses',totExp],['Net Savings',totInc-totExp]];
+  const bal = getAccountBalances();
+  ACCOUNT_IDS.forEach(id => sumRows.push([accounts.names[id] + ' balance', bal[id]]));
+  if (bal.unassigned !== 0) sumRows.push(['Not in an account yet', bal.unassigned]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(incRows), 'Income');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(expRows), 'Expenses');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sumRows), 'Summary');
-  XLSX.writeFile(wb, getFilename('xlsx'));
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  return saveFile(out, getFilename('xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
 function exportCSV() {
-  const rows = [['Type','Date','Description','Category','Amount']];
-  data.income.forEach(t   => rows.push(['Income',  t.date, t.label, catInfo('income',  t.category).label, t.amount]));
-  data.expenses.forEach(t => rows.push(['Expense', t.date, t.label, catInfo('expense', t.category).label, t.amount]));
-  const csv = rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n');
-  const a = document.createElement('a');
-  a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
-  a.download = getFilename('csv'); a.click();
+  const rows = [['Type','Date','Description','Category','Amount','Account']];
+  data.income.forEach(t   => rows.push(['Income',  t.date, t.label, catInfo('income',  t.category).label, t.amount, accountName(t.account)]));
+  data.expenses.forEach(t => rows.push(['Expense', t.date, t.label, catInfo('expense', t.category).label, t.amount, accountName(t.account)]));
+  return saveFile(toCSV(rows), getFilename('csv'), 'text/csv');
 }
 
 function exportJSON() {
@@ -4485,10 +4682,9 @@ function exportJSON() {
     clockIn: clockInTime ? clockInTime.toString() : null,
     recurring: recurringData,
     jobs: jobsData,
+    accounts,
   };
-  const a = document.createElement('a');
-  a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(exportData, null, 2));
-  a.download = getFilename('json'); a.click();
+  return saveFile(JSON.stringify(exportData, null, 2), getFilename('json'), 'application/json');
 }
 
 function exportGSheets() {
@@ -4509,10 +4705,7 @@ function exportRecurringCSV() {
       r.active !== false ? 'Yes' : 'No', r.lastAdded || 'Never'
     ]);
   });
-  const csv = rows.map(row => row.map(v => `"${v}"`).join(',')).join('\n');
-  const a = document.createElement('a');
-  a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
-  a.download = `spendie-recurring-${today()}.csv`; a.click();
+  return saveFile(toCSV(rows), `spendie-recurring-${today()}.csv`, 'text/csv');
 }
 
 function importJSON(e) {
@@ -4529,6 +4722,7 @@ function importJSON(e) {
       if (imported.clockIn) { clockInTime = parseInt(imported.clockIn); localStorage.setItem('spendie-clockin', imported.clockIn); }
       if (imported.recurring) { recurringData = imported.recurring; saveRecurring(); }
       if (imported.jobs) { jobsData = imported.jobs; saveJobs(); }
+      accounts = normalizeAccounts(imported.accounts); saveAccounts();
       closeExportSheet(); renderPage(currentPage); renderHoursCard();
       alert('✅ Data imported successfully!');
     } catch { alert('Could not read file.'); }
