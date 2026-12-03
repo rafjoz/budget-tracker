@@ -1706,7 +1706,7 @@ body.dark .quick-add-menu {
   <label class="form-label">Description</label>
   <input class="form-input" id="f-desc" type="text" placeholder="What was this for?" oninput="validateAddBtn()"/>
   <label class="form-label">Category</label>
-  <div class="cat-grid" id="cat-grid"></div>
+  <div class="cat-grid" id="cat-grid"></div>   <label class="form-label" id="f-account-label">Paid from</label>   <div id="f-account-grid" style="display:flex;gap:6px;margin-bottom:16px;"></div>
   <label class="form-label">Date</label>
   <input class="form-input" id="f-date" type="date"/>
   <button class="add-btn" id="add-btn" onclick="addTransaction()" disabled style="opacity:0.5;cursor:not-allowed;">Add Transaction</button>
@@ -1949,7 +1949,7 @@ const CATS = {
   ],
 };
 
-/* ── DATA ────────────────────────────────────────────────────── */
+/* ── ACCOUNTS ────────────────────────────────────────────────── */ const ACCOUNT_IDS = ['bank1', 'bank2', 'cash']; const ACCOUNT_ICONS = { bank1: '🏦', bank2: '🏛️', cash: '💵' }; let accounts = normalizeAccounts(); let selectedAccount = 'bank1'; let selectedRecAccount = 'bank1';  // start = correction set from the balances sheet; unassigned = same, for old entries function normalizeAccounts(raw) {   const out = {     names: { bank1: 'Bank 1', bank2: 'Bank 2', cash: 'Cash' },     start: { bank1: 0, bank2: 0, cash: 0 },     unassigned: 0,   };   if (!raw) return out;   ACCOUNT_IDS.forEach(id => {     if (raw.names && raw.names[id]) out.names[id] = String(raw.names[id]);     if (raw.start && isFinite(raw.start[id])) out.start[id] = Number(raw.start[id]);   });   if (isFinite(raw.unassigned)) out.unassigned = Number(raw.unassigned);   return out; } function loadAccounts() {   try { accounts = normalizeAccounts(JSON.parse(localStorage.getItem('spendie-accounts'))); }   catch(e) { accounts = normalizeAccounts(); } } function saveAccounts() {   try {     localStorage.setItem('spendie-accounts', JSON.stringify(accounts));   } catch(e) {     if (e.name === 'QuotaExceededError') showSaveToast('⚠️ Storage full — export a backup!');   } } function accountName(id) { return ACCOUNT_IDS.includes(id) ? accounts.names[id] : ''; }  function getAccountBalances() {   const out = { ...accounts.start, unassigned: accounts.unassigned };   const apply = (list, sign) => list.forEach(t => {     out[ACCOUNT_IDS.includes(t.account) ? t.account : 'unassigned'] += sign * t.amount;   });   apply(data.income, 1);   apply(data.expenses, -1);   Object.keys(out).forEach(k => { out[k] = Math.round(out[k] * 100) / 100 || 0; });   return out; }  // Like fmtPrivate, but keeps the minus sign on negative balances function fmtBalance(n) {   return (!balanceHidden && n < 0 ? '-' : '') + fmtPrivate(n); }  function accountPickerHTML(selected, fnName) {   return ACCOUNT_IDS.map(id => `     <button type="button" onclick="${fnName}('${id}')" style="       flex:1;min-width:0;padding:10px 6px;border-radius:var(--r-sm);font-size:12px;font-weight:600;       border:1.5px solid ${selected === id ? 'var(--aqua)' : 'var(--border)'};       background:${selected === id ? 'rgba(49,198,227,.08)' : 'var(--bg2)'};       color:${selected === id ? 'var(--aqua)' : 'var(--text2)'};       cursor:pointer;font-family:Inter,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">       ${ACCOUNT_ICONS[id]} ${esc(accounts.names[id])}     </button>`).join(''); } function renderAccountGrid() {   document.getElementById('f-account-label').textContent = currentType === 'income' ? 'Received in' : 'Paid from';   document.getElementById('f-account-grid').innerHTML = accountPickerHTML(selectedAccount, 'selectAccount'); } function selectAccount(id) { selectedAccount = id; renderAccountGrid(); } function renderRecAccountGrid() {   document.getElementById('rec-account-grid').innerHTML = accountPickerHTML(selectedRecAccount, 'selectRecAccount'); } function selectRecAccount(id) { selectedRecAccount = id; renderRecAccountGrid(); }  /* ── DATA ────────────────────────────────────────────────────── */
 let data = { income: [], expenses: [], streak: 0, lastTracked: null };
 let budgets = {};
 let currentType = 'expense';
@@ -3479,7 +3479,7 @@ function renderSettings() {
       </div>
     </div>
 
-    <p style="text-align:center;font-size:12px;color:var(--text3);margin-top:10px;">Spendie v3.5.1</p>`;
+    <p style="text-align:center;font-size:12px;color:var(--text3);margin-top:10px;">Spendie v3.6</p>`;
 }
 
 /* ── SETTINGS SHEET ENGINE ───────────────────────────────────── */
