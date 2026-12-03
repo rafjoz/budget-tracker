@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spendie-v3.5';
+const CACHE_NAME = 'spendie-v3.5.1';
 const ASSETS = ['./', './index.html', './manifest.json', './Icon.png', './Logo.png'];
 
 // ── INSTALL ──────────────────────────────────────────────────
