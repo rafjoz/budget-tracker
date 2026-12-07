@@ -1651,6 +1651,13 @@ body.dark .quick-add-menu {
       <div class="quick-add-sub">Income or expense</div>
     </div>
   </button>
+  <button class="quick-add-btn" onclick="closeQuickAdd();openTransferSheet();">
+    <div class="quick-add-icon" style="background:rgba(126,224,129,.2);">⇄</div>
+    <div class="quick-add-info">
+      <div class="quick-add-title">Move Money</div>
+      <div class="quick-add-sub">Between accounts, e.g. ATM</div>
+    </div>
+  </button>
   <button class="quick-add-btn" onclick="closeQuickAdd();openHoursSheet();">
     <div class="quick-add-icon" style="background:rgba(49,198,227,.12);">⏱️</div>
     <div class="quick-add-info">
@@ -1708,7 +1715,7 @@ body.dark .quick-add-menu {
   <label class="form-label">Category</label>
   <div class="cat-grid" id="cat-grid"></div>
   <label class="form-label" id="f-account-label">Paid from</label>
-  <div id="f-account-grid" style="display:flex;gap:6px;margin-bottom:16px;"></div>
+  <div id="f-account-grid" style="margin-bottom:16px;"></div>
   <label class="form-label">Date</label>
   <input class="form-input" id="f-date" type="date"/>
   <button class="add-btn" id="add-btn" onclick="addTransaction()" disabled style="opacity:0.5;cursor:not-allowed;">Add Transaction</button>
@@ -1826,7 +1833,7 @@ body.dark .quick-add-menu {
     <label class="form-label">Category</label>
     <div class="cat-grid" id="rec-cat-grid"></div>
     <label class="form-label">Account</label>
-    <div id="rec-account-grid" style="display:flex;gap:6px;margin-bottom:16px;"></div>
+    <div id="rec-account-grid" style="margin-bottom:16px;"></div>
 
     <label class="form-label">Frequency</label>
     <div class="freq-grid" id="rec-freq-grid">
@@ -1954,25 +1961,66 @@ const CATS = {
 };
 
 /* ── ACCOUNTS ────────────────────────────────────────────────── */
-const ACCOUNT_IDS = ['bank1', 'bank2', 'cash'];
-const ACCOUNT_ICONS = { bank1: '🏦', bank2: '🏛️', cash: '💵' };
+const MAX_ACCOUNTS = 10;
+const ACCOUNT_ICON_CHOICES = ['🏦', '🏛️', '💵', '💳', '👛', '💰', '🐷', '📈'];
+const DEFAULT_ACCOUNTS = [
+  { id: 'bank1', name: 'Bank 1', icon: '🏦' },
+  { id: 'bank2', name: 'Bank 2', icon: '🏛️' },
+  { id: 'cash',  name: 'Cash',   icon: '💵' },
+];
+const round2  = n => Math.round(n * 100) / 100;
+const cleanId = s => String(s ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
 let accounts = normalizeAccounts();
 let selectedAccount = 'bank1';
 let selectedRecAccount = 'bank1';
+let transferFrom = '';
+let transferTo = '';
+let newAccountIcon = '🏦';
 
-// start = correction set from the balances sheet; unassigned = same, for old entries
+/* accounts = {
+     list:      [{ id, name, icon }]            your accounts, in order
+     start:     { [id]: number }                correction set from the balances sheet
+     unassigned: number                         same, for entries with no account
+     transfers: [{ id, from, to, amount, date, note }]   money moved between accounts
+   } */
 function normalizeAccounts(raw) {
-  const out = {
-    names: { bank1: 'Bank 1', bank2: 'Bank 2', cash: 'Cash' },
-    start: { bank1: 0, bank2: 0, cash: 0 },
-    unassigned: 0,
-  };
-  if (!raw) return out;
-  ACCOUNT_IDS.forEach(id => {
-    if (raw.names && raw.names[id]) out.names[id] = String(raw.names[id]);
-    if (raw.start && isFinite(raw.start[id])) out.start[id] = Number(raw.start[id]);
+  const out = { list: [], start: {}, unassigned: 0, transfers: [] };
+  raw = (raw && typeof raw === 'object') ? raw : {};
+  if (Array.isArray(raw.list)) {
+    raw.list.forEach(a => {
+      const id = cleanId(a && a.id);
+      if (!id || id === 'unassigned' || id.startsWith('__') || out.list.length >= MAX_ACCOUNTS) return;
+      if (out.list.some(x => x.id === id)) return;
+      out.list.push({
+        id,
+        name: String(a.name ?? '').trim().slice(0, 14) || 'Account',
+        icon: ACCOUNT_ICON_CHOICES.includes(a.icon) ? a.icon : '🏦',
+      });
+    });
+  } else if (raw.names) {
+    // Older (v3.6) format: three fixed accounts
+    DEFAULT_ACCOUNTS.forEach(a => out.list.push({ ...a, name: String(raw.names[a.id] ?? '').trim().slice(0, 14) || a.name }));
+  }
+  if (!out.list.length) DEFAULT_ACCOUNTS.forEach(a => out.list.push({ ...a }));
+  out.list.forEach(a => {
+    const v = raw.start ? Number(raw.start[a.id]) : 0;
+    out.start[a.id] = isFinite(v) ? v : 0;
   });
-  if (isFinite(raw.unassigned)) out.unassigned = Number(raw.unassigned);
+  const u = Number(raw.unassigned);
+  out.unassigned = isFinite(u) ? u : 0;
+  if (Array.isArray(raw.transfers)) {
+    raw.transfers.forEach(t => {
+      if (!t) return;
+      const amount = Number(t.amount), from = cleanId(t.from), to = cleanId(t.to);
+      if (!isFinite(amount) || amount <= 0 || !from || !to || from === to) return;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date))) return;
+      out.transfers.push({
+        id: cleanId(t.id) || crypto.randomUUID(),
+        from, to, amount: round2(amount), date: String(t.date),
+        note: String(t.note ?? '').slice(0, 40),
+      });
+    });
+  }
   return out;
 }
 function loadAccounts() {
@@ -1986,17 +2034,26 @@ function saveAccounts() {
     if (e.name === 'QuotaExceededError') showSaveToast('⚠️ Storage full — export a backup!');
   }
 }
-function accountName(id) { return ACCOUNT_IDS.includes(id) ? accounts.names[id] : ''; }
+function accountById(id) { return accounts.list.find(a => a.id === id) || null; }
+function accountName(id) { const a = accountById(id); return a ? a.name : ''; }
+function accountIcon(id) { const a = accountById(id); return a ? a.icon : '🏦'; }
+function accountLabelHTML(id) { const a = accountById(id); return a ? a.icon + ' ' + esc(a.name) : 'Removed account'; }
+function defaultAccountId() { return accounts.list[0].id; }
 
+// Balance of every account (+ "unassigned" for entries with no account).
+// Transfers move money between accounts, so they never change the total.
 function getAccountBalances() {
-  const out = { ...accounts.start, unassigned: accounts.unassigned };
-  const apply = (list, sign) => list.forEach(t => {
-    out[ACCOUNT_IDS.includes(t.account) ? t.account : 'unassigned'] += sign * t.amount;
-  });
-  apply(data.income, 1);
-  apply(data.expenses, -1);
-  Object.keys(out).forEach(k => { out[k] = Math.round(out[k] * 100) / 100 || 0; });
+  const out = { unassigned: accounts.unassigned };
+  accounts.list.forEach(a => { out[a.id] = accounts.start[a.id] || 0; });
+  const key = id => accountById(id) ? id : 'unassigned';
+  data.income.forEach(t   => { out[key(t.account)] += t.amount; });
+  data.expenses.forEach(t => { out[key(t.account)] -= t.amount; });
+  accounts.transfers.forEach(t => { out[key(t.from)] -= t.amount; out[key(t.to)] += t.amount; });
+  Object.keys(out).forEach(k => { out[k] = round2(out[k]) || 0; });
   return out;
+}
+function getTotalBalance(bal) {
+  return round2(Object.values(bal).reduce((s, v) => s + v, 0)) || 0;
 }
 
 // Like fmtPrivate, but keeps the minus sign on negative balances
@@ -2005,15 +2062,17 @@ function fmtBalance(n) {
 }
 
 function accountPickerHTML(selected, fnName) {
-  return ACCOUNT_IDS.map(id => `
-    <button type="button" onclick="${fnName}('${id}')" style="
-      flex:1;min-width:0;padding:10px 6px;border-radius:var(--r-sm);font-size:12px;font-weight:600;
-      border:1.5px solid ${selected === id ? 'var(--aqua)' : 'var(--border)'};
-      background:${selected === id ? 'rgba(49,198,227,.08)' : 'var(--bg2)'};
-      color:${selected === id ? 'var(--aqua)' : 'var(--text2)'};
+  const cols = Math.min(accounts.list.length, 3);
+  return `<div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:6px;">` +
+    accounts.list.map(a => `
+    <button type="button" onclick="${fnName}('${a.id}')" style="
+      min-width:0;padding:10px 6px;border-radius:var(--r-sm);font-size:12px;font-weight:600;
+      border:1.5px solid ${selected === a.id ? 'var(--aqua)' : 'var(--border)'};
+      background:${selected === a.id ? 'rgba(49,198,227,.08)' : 'var(--bg2)'};
+      color:${selected === a.id ? 'var(--aqua)' : 'var(--text2)'};
       cursor:pointer;font-family:Inter,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-      ${ACCOUNT_ICONS[id]} ${esc(accounts.names[id])}
-    </button>`).join('');
+      ${a.icon} ${esc(a.name)}
+    </button>`).join('') + '</div>';
 }
 function renderAccountGrid() {
   document.getElementById('f-account-label').textContent = currentType === 'income' ? 'Received in' : 'Paid from';
@@ -2024,6 +2083,49 @@ function renderRecAccountGrid() {
   document.getElementById('rec-account-grid').innerHTML = accountPickerHTML(selectedRecAccount, 'selectRecAccount');
 }
 function selectRecAccount(id) { selectedRecAccount = id; renderRecAccountGrid(); }
+
+// Move Money pickers: choosing the same account on both sides swaps them
+function renderTransferPickers() {
+  const f = document.getElementById('tr-from-grid'), t = document.getElementById('tr-to-grid');
+  if (f) f.innerHTML = accountPickerHTML(transferFrom, 'selectTransferFrom');
+  if (t) t.innerHTML = accountPickerHTML(transferTo, 'selectTransferTo');
+}
+function selectTransferFrom(id) { if (id === transferTo) transferTo = transferFrom; transferFrom = id; renderTransferPickers(); }
+function selectTransferTo(id)   { if (id === transferFrom) transferFrom = transferTo; transferTo = id; renderTransferPickers(); }
+
+// Opens Move Money, starting from your last transfer (so repeat ATM trips are one tap)
+function openTransferSheet() {
+  const ids = accounts.list.map(a => a.id);
+  const last = accounts.transfers[accounts.transfers.length - 1];
+  if (last && ids.includes(last.from) && ids.includes(last.to)) {
+    transferFrom = last.from; transferTo = last.to;
+  } else {
+    transferFrom = ids[0];
+    transferTo = (ids.includes('cash') && ids[0] !== 'cash') ? 'cash' : (ids[1] || ids[0]);
+  }
+  openSettingsSheet('transfer');
+}
+function openAddAccountView() {
+  if (accounts.list.length >= MAX_ACCOUNTS) { showSaveToast('⚠️ Up to ' + MAX_ACCOUNTS + ' accounts'); return; }
+  newAccountIcon = '🏦';
+  loadSettingsView('account-add');
+}
+function newAccountIconsHTML() {
+  return ACCOUNT_ICON_CHOICES.map((ic, i) => `
+    <button type="button" onclick="selectNewAccountIcon(${i})" style="width:46px;height:46px;border-radius:var(--r-sm);font-size:22px;cursor:pointer;
+      border:1.5px solid ${newAccountIcon === ic ? 'var(--aqua)' : 'var(--border)'};
+      background:${newAccountIcon === ic ? 'rgba(49,198,227,.08)' : 'var(--bg2)'};">${ic}</button>`).join('');
+}
+function selectNewAccountIcon(i) {
+  newAccountIcon = ACCOUNT_ICON_CHOICES[i] || '🏦';
+  document.getElementById('ss-newacc-icons').innerHTML = newAccountIconsHTML();
+}
+function cycleAccountIcon(id) {
+  const btn = document.getElementById('ss-acc-icon-' + id);
+  const i = ACCOUNT_ICON_CHOICES.indexOf(btn.dataset.icon);
+  const next = ACCOUNT_ICON_CHOICES[(i + 1) % ACCOUNT_ICON_CHOICES.length];
+  btn.dataset.icon = next; btn.textContent = next;
+}
 
 /* ── DATA ────────────────────────────────────────────────────── */
 let data = { income: [], expenses: [], streak: 0, lastTracked: null };
@@ -2473,7 +2575,7 @@ function renderHome() {
   const totalIncome  = data.income.reduce((s, t) => s + t.amount, 0);
   const totalExpense = data.expenses.reduce((s, t) => s + t.amount, 0);
   const bal          = getAccountBalances();
-  const balance      = bal.bank1 + bal.bank2 + bal.cash + bal.unassigned;
+  const balance      = getTotalBalance(bal);
   const saved        = totalIncome - totalExpense;
   const spendRate    = totalIncome > 0 ? Math.min((totalExpense / totalIncome) * 100, 100) : 0;
   const recent       = [...data.income.map(t => ({...t, type:'income'})), ...data.expenses.map(t => ({...t, type:'expense'}))]
@@ -2561,15 +2663,18 @@ function renderHome() {
         </button>
       </div>
       <div onclick="openSettingsSheet('accounts')" style="position:relative;z-index:1;cursor:pointer;margin-top:12px;">
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
-          ${ACCOUNT_IDS.map(id => `
-            <div style="background:rgba(255,255,255,.2);border-radius:12px;padding:8px 10px;color:#fff;">
-              <div style="font-size:11px;font-weight:600;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ACCOUNT_ICONS[id]} ${esc(accounts.names[id])}</div>
-              <div style="font-family:Poppins,sans-serif;font-size:clamp(12px,3.4vw,15px);font-weight:700;overflow-wrap:anywhere;">${fmtBalance(bal[id])}</div>
+        <div style="display:grid;grid-template-columns:repeat(${Math.min(accounts.list.length, 3)},minmax(0,1fr));gap:8px;">
+          ${accounts.list.map(a => `
+            <div style="background:rgba(255,255,255,.2);border-radius:12px;padding:8px 10px;color:#fff;min-width:0;">
+              <div style="font-size:11px;font-weight:600;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${a.icon} ${esc(a.name)}</div>
+              <div style="font-family:Poppins,sans-serif;font-size:clamp(12px,3.4vw,15px);font-weight:700;overflow-wrap:anywhere;">${fmtBalance(bal[a.id])}</div>
             </div>`).join('')}
         </div>
-        <div style="font-size:11px;color:#fff;opacity:.85;margin-top:6px;">
-          ${bal.unassigned !== 0 ? 'Not in an account yet: ' + fmtBalance(bal.unassigned) + ' · ' : ''}Tap to set balances →
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px;margin-top:8px;">
+          <div style="font-size:11px;color:#fff;opacity:.85;">
+            ${bal.unassigned !== 0 ? 'Not in an account yet: ' + fmtBalance(bal.unassigned) + ' · ' : ''}Tap to edit accounts →
+          </div>
+          <button onclick="event.stopPropagation();openTransferSheet();" style="background:rgba(255,255,255,.22);border:1.5px solid rgba(255,255,255,.35);color:#fff;border-radius:99px;padding:5px 12px;font-size:12px;font-weight:600;font-family:Inter,sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent;">⇄ Move money</button>
         </div>
       </div>
       <div class="hero-divider"></div>
@@ -2702,7 +2807,7 @@ function confirmRecurring() {
   }
   toAdd.forEach(r => {
     const tx = { id: crypto.randomUUID(), label: r.label, amount: r.amount, category: r.category, date: todayStr };
-    if (r.account) tx.account = r.account;
+    if (accountById(r.account)) tx.account = r.account;
     if (r.type === 'income') data.income.push(tx);
     else {
       data.expenses.push(tx);
@@ -2851,7 +2956,7 @@ function showRecurringForm() {
   selectedRecFreq = 'weekly';
   selectedRecDow = 1;
   selectedRecDom = 1;
-  selectedRecAccount = 'bank1';
+  selectedRecAccount = defaultAccountId();
   document.getElementById('rec-label').value = '';
   document.getElementById('rec-amount').value = '';
   document.getElementById('rec-start').value = today();
@@ -3004,7 +3109,7 @@ function editRecurringRule(id) {
   selectedRecFreq = rule.frequency;
   selectedRecDow  = rule.dayOfWeek ?? 1;
   selectedRecDom  = rule.dayOfMonth ?? 1;
-  selectedRecAccount = rule.account || 'bank1';
+  selectedRecAccount = accountById(rule.account) ? rule.account : defaultAccountId();
   setRecType(rule.type);
   selectedRecCat = rule.category;
   renderRecCatGrid();
@@ -3231,7 +3336,7 @@ function openEditTransaction(type, id) {
   document.getElementById('add-sheet-title').textContent = 'Edit Transaction';
   document.getElementById('add-btn').textContent = '💾 Update Transaction';
   document.getElementById('amount-prefix').textContent = getCurrency().symbol;
-  selectedAccount = tx.account || '';
+  selectedAccount = accountById(tx.account) ? tx.account : '';
   setType(type);
   document.getElementById('f-amount').value = tx.amount;
   document.getElementById('f-desc').value = tx.label;
@@ -3473,8 +3578,12 @@ function renderSettings() {
 <div class="settings-section">
       <div class="settings-title">Accounts</div>
       <div class="settings-row" onclick="openSettingsSheet('accounts')">
-        <div class="settings-row-left"><div class="settings-row-icon">🏦</div><div class="settings-row-info"><div class="s-title">Account Balances</div><div class="s-sub">${ACCOUNT_IDS.map(id => esc(accounts.names[id])).join(' · ')}</div></div></div>
+        <div class="settings-row-left"><div class="settings-row-icon">🏦</div><div class="settings-row-info"><div class="s-title">Accounts &amp; Balances</div><div class="s-sub">${accounts.list.map(a => esc(a.name)).join(' · ')}</div></div></div>
         <div class="settings-row-right">Edit →</div>
+      </div>
+      <div class="settings-row" onclick="openTransferSheet()">
+        <div class="settings-row-left"><div class="settings-row-icon">⇄</div><div class="settings-row-info"><div class="s-title">Move Money</div><div class="s-sub">Between accounts, e.g. ATM withdrawal</div></div></div>
+        <div class="settings-row-right">Move →</div>
       </div>
     </div>
 
@@ -3586,7 +3695,7 @@ function renderSettings() {
       </div>
     </div>
 
-    <p style="text-align:center;font-size:12px;color:var(--text3);margin-top:10px;">Spendie v3.6.1</p>`;
+    <p style="text-align:center;font-size:12px;color:var(--text3);margin-top:10px;">Spendie v3.7</p>`;
 }
 
 /* ── SETTINGS SHEET ENGINE ───────────────────────────────────── */
@@ -3661,21 +3770,93 @@ function loadSettingsView(view) {
   }
 
   else if (view === 'accounts') {
-    title.textContent = '🏦 Account Balances';
+    title.textContent = '🏦 Accounts & Balances';
     const bal = getAccountBalances();
     const attr = s => esc(s).replace(/"/g, '&quot;');
+    const sym = getCurrency().symbol.trim();
+    const canRemove = accounts.list.length > 1;
+    const outline = 'flex:1;padding:14px 8px;border-radius:var(--r-btn);border:1.5px solid var(--aqua);background:transparent;color:var(--aqua);font-family:Poppins,sans-serif;font-size:14px;font-weight:600;cursor:pointer;';
     body.innerHTML = `
       <p style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6;">
-        Enter what is in <strong>all three</strong> right now. Your total becomes their sum, and your past
-        transactions are not changed. Moved money between accounts (like an ATM withdrawal)? Just update the numbers here.
+        Enter what is in <strong>each account</strong> right now. Your total becomes their sum, and your past
+        transactions are not changed. Tap an icon to change it. Moving money between your own accounts
+        (like an ATM withdrawal)? Use <strong>Move money</strong> so it isn't counted as spending.
       </p>
-      ${ACCOUNT_IDS.map(id => `
-        <label class="form-label">${ACCOUNT_ICONS[id]} Name and balance (${getCurrency().symbol.trim()})</label>
-        <div style="display:flex;gap:8px;">
-          <input class="settings-sheet-input" id="ss-acc-name-${id}" type="text" maxlength="14" value="${attr(accounts.names[id])}" style="flex:1;min-width:0;"/>
-          <input class="settings-sheet-input" id="ss-acc-bal-${id}" type="number" step="0.01" value="${bal[id].toFixed(2)}" style="flex:1;min-width:0;"/>
+      ${accounts.list.map(a => `
+        <div style="border:1.5px solid var(--border);border-radius:var(--r-sm);padding:12px;margin-bottom:12px;">
+          <div style="display:flex;gap:8px;align-items:flex-start;">
+            <button type="button" id="ss-acc-icon-${a.id}" data-icon="${a.icon}" onclick="cycleAccountIcon('${a.id}')" title="Change icon"
+              style="flex-shrink:0;width:54px;height:54px;border-radius:var(--r-input);border:1.5px solid var(--border);background:var(--bg2);font-size:22px;cursor:pointer;">${a.icon}</button>
+            <input class="settings-sheet-input" id="ss-acc-name-${a.id}" type="text" maxlength="14" value="${attr(a.name)}" style="flex:1;min-width:0;margin-bottom:0;"/>
+            ${canRemove ? `<button type="button" onclick="removeAccount('${a.id}')" title="Remove account"
+              style="flex-shrink:0;width:46px;height:54px;border-radius:var(--r-input);border:1.5px solid var(--border);background:var(--bg2);font-size:17px;cursor:pointer;">🗑️</button>` : ''}
+          </div>
+          <label class="form-label" style="margin:10px 0 6px 2px;">Balance (${sym})</label>
+          <input class="settings-sheet-input" id="ss-acc-bal-${a.id}" type="number" inputmode="decimal" step="0.01" value="${bal[a.id].toFixed(2)}" style="margin-bottom:0;"/>
         </div>`).join('')}
-      <button class="add-btn" onclick="saveAccountBalances()">Save Balances</button>`;
+      <button class="add-btn" onclick="saveAccountBalances()">Save Balances</button>
+      <div style="display:flex;gap:10px;margin-top:12px;">
+        <button type="button" style="${outline}" onclick="goFromAccounts('add')">＋ Add account</button>
+        <button type="button" style="${outline}" onclick="goFromAccounts('transfer')">⇄ Move money</button>
+      </div>`;
+  }
+
+  else if (view === 'account-add') {
+    title.textContent = '＋ Add Account';
+    const sym = getCurrency().symbol.trim();
+    body.innerHTML = `
+      <p style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6;">
+        Add anywhere you keep money: another bank, a savings jar, a wallet or a card. Its balance is added to your total.
+      </p>
+      <label class="form-label">Name</label>
+      <input class="settings-sheet-input" id="ss-newacc-name" type="text" maxlength="14" placeholder="e.g. Bank 3, Savings, Wallet"/>
+      <label class="form-label">Icon</label>
+      <div id="ss-newacc-icons" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">${newAccountIconsHTML()}</div>
+      <label class="form-label">Balance right now (${sym})</label>
+      <input class="settings-sheet-input" id="ss-newacc-bal" type="number" inputmode="decimal" step="0.01" placeholder="0.00"/>
+      <button class="add-btn" onclick="addAccount()">Add Account</button>
+      <button type="button" onclick="loadSettingsView('accounts')" style="display:block;width:100%;margin-top:10px;padding:12px;background:none;border:none;color:var(--text2);font-family:Inter,sans-serif;font-size:14px;cursor:pointer;">← Back to accounts</button>`;
+    setTimeout(() => document.getElementById('ss-newacc-name')?.focus(), 100);
+  }
+
+  else if (view === 'transfer') {
+    title.textContent = '⇄ Move Money';
+    if (accounts.list.length < 2) {
+      body.innerHTML = `
+        <p style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6;">You need at least two accounts to move money between them.</p>
+        <button class="add-btn" onclick="openAddAccountView()">＋ Add an account</button>`;
+      return;
+    }
+    const sym = getCurrency().symbol.trim();
+    const recent = [...accounts.transfers].reverse().slice(0, 20);
+    body.innerHTML = `
+      <p style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6;">
+        Moving your own money between accounts, like withdrawing cash from an ATM. It doesn't count as income or
+        spending, and your total stays the same.
+      </p>
+      <label class="form-label">From</label>
+      <div id="tr-from-grid" style="margin-bottom:16px;">${accountPickerHTML(transferFrom, 'selectTransferFrom')}</div>
+      <label class="form-label">To</label>
+      <div id="tr-to-grid" style="margin-bottom:16px;">${accountPickerHTML(transferTo, 'selectTransferTo')}</div>
+      <label class="form-label">Amount (${sym})</label>
+      <input class="settings-sheet-input" id="ss-tr-amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"/>
+      <label class="form-label">Date</label>
+      <input class="settings-sheet-input" id="ss-tr-date" type="date" value="${today()}"/>
+      <label class="form-label">Note (optional)</label>
+      <input class="settings-sheet-input" id="ss-tr-note" type="text" maxlength="40" placeholder="e.g. ATM withdrawal"/>
+      <button class="add-btn" onclick="saveTransfer()">Move Money</button>
+      ${recent.length ? `
+        <div class="form-label" style="margin:26px 0 4px;">Recent transfers</div>
+        ${recent.map(t => `
+          <div style="display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--border);">
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:14px;font-weight:600;overflow-wrap:anywhere;">${accountLabelHTML(t.from)} → ${accountLabelHTML(t.to)}</div>
+              <div style="font-size:12px;color:var(--text2);margin-top:2px;overflow-wrap:anywhere;">${dateStr(t.date)}${t.note ? ' · ' + esc(t.note) : ''}</div>
+            </div>
+            <div style="font-family:Poppins,sans-serif;font-weight:700;font-size:14px;white-space:nowrap;">${fmt(t.amount)}</div>
+            <button type="button" onclick="deleteTransfer('${t.id}')" title="Delete transfer"
+              style="flex-shrink:0;width:38px;height:38px;border-radius:50%;border:none;background:var(--bg2);font-size:15px;cursor:pointer;">🗑️</button>
+          </div>`).join('')}` : ''}`;
   }
 
   else if (view === 'budgets') {
@@ -3789,30 +3970,118 @@ function loadSettingsView(view) {
 }
 
 /* ── SETTINGS SHEET SAVE FUNCTIONS ───────────────────────────── */
-function saveAccountBalances() {
-  const bal = getAccountBalances();
-  const entered = {};
-  let changed = false;
-  for (const id of ACCOUNT_IDS) {
-    const el = document.getElementById('ss-acc-bal-' + id);
+// Reads the account rows from the sheet. Returns null (and marks the bad field) if something is invalid.
+function readAccountEdits(skipId) {
+  const edits = { bal: {}, name: {}, icon: {} };
+  for (const a of accounts.list) {
+    if (a.id === skipId) continue;
+    const el = document.getElementById('ss-acc-bal-' + a.id);
+    if (!el) continue;
     const val = el.value.trim() === '' ? 0 : parseFloat(el.value);
-    if (el.validity.badInput || !isFinite(val)) { el.style.borderColor = 'var(--red)'; return; }
-    entered[id] = val;
-    if (Math.abs(val - bal[id]) >= 0.005) changed = true;
+    if (el.validity.badInput || !isFinite(val)) { el.style.borderColor = 'var(--red)'; el.focus(); return null; }
+    edits.bal[a.id]  = val;
+    edits.name[a.id] = document.getElementById('ss-acc-name-' + a.id).value.trim().slice(0, 14);
+    edits.icon[a.id] = document.getElementById('ss-acc-icon-' + a.id).dataset.icon;
   }
-  ACCOUNT_IDS.forEach((id, i) => {
-    const name = document.getElementById('ss-acc-name-' + id).value.trim();
-    accounts.names[id] = name || ['Bank 1', 'Bank 2', 'Cash'][i];
+  return edits;
+}
+function commitAccountEdits(edits) {
+  const bal = getAccountBalances();
+  let changed = false;
+  accounts.list.forEach(a => {
+    if (!(a.id in edits.bal)) return;
+    if (edits.name[a.id]) a.name = edits.name[a.id];
+    if (ACCOUNT_ICON_CHOICES.includes(edits.icon[a.id])) a.icon = edits.icon[a.id];
+    if (Math.abs(edits.bal[a.id] - bal[a.id]) >= 0.005) changed = true;
   });
   // Only renaming leaves every balance as it was
   if (changed) {
-    ACCOUNT_IDS.forEach(id => { accounts.start[id] += entered[id] - bal[id]; });
-    accounts.unassigned -= bal.unassigned;
+    accounts.list.forEach(a => {
+      if (a.id in edits.bal) accounts.start[a.id] = round2((accounts.start[a.id] || 0) + edits.bal[a.id] - bal[a.id]);
+    });
+    accounts.unassigned = round2(accounts.unassigned - bal.unassigned);
   }
+}
+function saveAccountBalances() {
+  const edits = readAccountEdits();
+  if (!edits) return;
+  commitAccountEdits(edits);
   saveAccounts();
   closeSettingsSheet();
   renderPage(currentPage);
   showSaveToast('✓ Balances saved');
+}
+// "Add account" / "Move money" buttons on the balances sheet: keep what was typed, then go there
+function goFromAccounts(next) {
+  if (next === 'add' && accounts.list.length >= MAX_ACCOUNTS) { showSaveToast('⚠️ Up to ' + MAX_ACCOUNTS + ' accounts'); return; }
+  const edits = readAccountEdits();
+  if (!edits) return;
+  commitAccountEdits(edits);
+  saveAccounts();
+  renderPage(currentPage);
+  if (next === 'add') openAddAccountView(); else openTransferSheet();
+}
+function addAccount() {
+  const nameEl = document.getElementById('ss-newacc-name');
+  const balEl  = document.getElementById('ss-newacc-bal');
+  const name = nameEl.value.trim().slice(0, 14);
+  const val  = balEl.value.trim() === '' ? 0 : parseFloat(balEl.value);
+  if (!name) { nameEl.style.borderColor = 'var(--red)'; nameEl.focus(); return; }
+  if (balEl.validity.badInput || !isFinite(val)) { balEl.style.borderColor = 'var(--red)'; balEl.focus(); return; }
+  if (accounts.list.length >= MAX_ACCOUNTS) { showSaveToast('⚠️ Up to ' + MAX_ACCOUNTS + ' accounts'); return; }
+  const id = 'acc-' + crypto.randomUUID().slice(0, 8);
+  accounts.list.push({ id, name, icon: newAccountIcon });
+  accounts.start[id] = round2(val);
+  saveAccounts();
+  renderPage(currentPage);
+  loadSettingsView('accounts');
+  showSaveToast('✓ ' + name + ' added');
+}
+function removeAccount(id) {
+  const a = accountById(id);
+  if (!a) return;
+  if (accounts.list.length <= 1) { showSaveToast('⚠️ Keep at least one account'); return; }
+  const edits = readAccountEdits(id);
+  if (!edits) return;
+  const bal = getAccountBalances();
+  const shown = (bal[id] < 0 ? '-' : '') + fmt(bal[id]);
+  if (!confirm('Remove "' + a.name + '"?\n\nIts balance (' + shown + ') will no longer count in your total. Your transactions are kept.')) return;
+  // Take its balance out of the total; its old transactions become "not in an account yet"
+  const flow = bal[id] - (accounts.start[id] || 0);
+  accounts.unassigned = round2(accounts.unassigned - flow);
+  accounts.list = accounts.list.filter(x => x.id !== id);
+  delete accounts.start[id];
+  commitAccountEdits(edits);
+  saveAccounts();
+  renderPage(currentPage);
+  loadSettingsView('accounts');
+  showSaveToast('🗑️ ' + a.name + ' removed');
+}
+function saveTransfer() {
+  const amtEl  = document.getElementById('ss-tr-amount');
+  const dateEl = document.getElementById('ss-tr-date');
+  const amt = round2(parseFloat(amtEl.value));
+  if (amtEl.validity.badInput || !isFinite(amt) || amt <= 0) { amtEl.style.borderColor = 'var(--red)'; amtEl.focus(); return; }
+  if (!dateEl.value) { dateEl.style.borderColor = 'var(--red)'; return; }
+  if (!accountById(transferFrom) || !accountById(transferTo) || transferFrom === transferTo) {
+    showSaveToast('⚠️ Pick two different accounts'); return;
+  }
+  const note = document.getElementById('ss-tr-note').value.trim().slice(0, 40);
+  accounts.transfers.push({ id: crypto.randomUUID(), from: transferFrom, to: transferTo, amount: amt, date: dateEl.value, note });
+  saveAccounts();
+  closeSettingsSheet();
+  renderPage(currentPage);
+  showSaveToast('✓ Moved ' + fmt(amt) + ' to ' + accountName(transferTo));
+}
+function deleteTransfer(id) {
+  const t = accounts.transfers.find(x => x.id === id);
+  if (!t) return;
+  if (!confirm('Delete this transfer? Both balances go back as if it never happened.')) return;
+  accounts.transfers = accounts.transfers.filter(x => x.id !== id);
+  saveAccounts();
+  renderPage(currentPage);
+  loadSettingsView('transfer');
+  showSaveToast('🗑️ Transfer deleted');
 }
 
 function saveName() {
@@ -3962,7 +4231,7 @@ function openAddSheet() {
   document.getElementById('f-amount').value = '';
   document.getElementById('f-desc').value = '';
   selectedCat = '';
-  selectedAccount = 'bank1';
+  selectedAccount = defaultAccountId();
   setType('expense');
   document.getElementById('amount-prefix').textContent = getCurrency().symbol;
   validateAddBtn();
@@ -4658,11 +4927,16 @@ async function exportExcel() {
   const totExp  = data.expenses.reduce((s,t)=>s+t.amount,0);
   const sumRows = [['Metric','Amount'],['Total Income',totInc],['Total Expenses',totExp],['Net Savings',totInc-totExp]];
   const bal = getAccountBalances();
-  ACCOUNT_IDS.forEach(id => sumRows.push([accounts.names[id] + ' balance', bal[id]]));
+  accounts.list.forEach(a => sumRows.push([a.name + ' balance', bal[a.id]]));
   if (bal.unassigned !== 0) sumRows.push(['Not in an account yet', bal.unassigned]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(incRows), 'Income');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(expRows), 'Expenses');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sumRows), 'Summary');
+  if (accounts.transfers.length) {
+    const trRows = [['Date','From','To','Amount','Note']].concat(accounts.transfers.map(t =>
+      [t.date, accountName(t.from) || 'Removed account', accountName(t.to) || 'Removed account', t.amount, t.note || '']));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(trRows), 'Transfers');
+  }
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   return saveFile(out, getFilename('xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
